@@ -1,3 +1,22 @@
+Project StructurePlaintextproject/
+├── app.py
+└── data/
+    └── requests.json
+data/requests.jsonEnsure data/requests.json exists and contains valid JSON (starting with the initial request or your existing three requests):   JSON[
+  {
+    "ref": "PR1003",
+    "email": "cara.ali@college.ac.uk",
+    "file_name": "revision_notes.pdf",
+    "paper_size": "A4",
+    "colour": "Black and white",
+    "copies": 5,
+    "status": "Received"
+  }
+]
+
+
+
+
 import json
 import os
 import re
