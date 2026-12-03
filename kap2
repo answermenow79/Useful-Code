@@ -1,0 +1,151 @@
+import json
+import os
+import re
+from flask import Flask, jsonify, request
+
+app = Flask(__name__)
+
+DATA_FILE = os.path.join(app.root_path, "data", "requests.json")
+
+ALLOWED_PAPER_SIZES = {"A4", "A3"}
+ALLOWED_COLOURS = {"Black and white", "Colour"}
+ALLOWED_STATUSES = {"Received", "Printing", "Ready to collect"}
+REQUIRED_CREATE_FIELDS = {"email", "file_name", "paper_size", "colour", "copies"}
+
+
+def load_requests() -> list[dict]:
+    os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
+    if not os.path.exists(DATA_FILE):
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump([], f, indent=2)
+        return []
+
+    with open(DATA_FILE, "r", encoding="utf-8") as f:
+        data = json.load(f)
+        return data if isinstance(data, list) else []
+
+
+def save_requests(requests_list: list[dict]) -> None:
+    os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(requests_list, f, indent=2)
+
+
+def generate_next_ref(requests_list: list[dict]) -> str:
+    max_num = 1003
+    for item in requests_list:
+        ref = str(item.get("ref", ""))
+        match = re.fullmatch(r"PR(\d+)", ref)
+        if match:
+            num = int(match.group(1))
+            if num > max_num:
+                max_num = num
+    return f"PR{max_num + 1}"
+
+
+def validate_new_request(payload: dict) -> str | None:
+    if not isinstance(payload, dict):
+        return "Invalid JSON payload"
+
+    missing = [field for field in REQUIRED_CREATE_FIELDS if field not in payload]
+    if missing:
+        return f"Missing required fields: {', '.join(sorted(missing))}"
+
+    email = payload.get("email")
+    if not isinstance(email, str) or not email.endswith("@college.ac.uk") or len(email) <= len("@college.ac.uk"):
+        return "Email must be a valid @college.ac.uk address"
+
+    file_name = payload.get("file_name")
+    if not isinstance(file_name, str) or not file_name.endswith(".pdf") or len(file_name) <= len(".pdf"):
+        return "file_name must end in .pdf"
+
+    paper_size = payload.get("paper_size")
+    if not isinstance(paper_size, str) or paper_size not in ALLOWED_PAPER_SIZES:
+        return "paper_size must be A4 or A3"
+
+    colour = payload.get("colour")
+    if not isinstance(colour, str) or colour not in ALLOWED_COLOURS:
+        return "colour must be Black and white or Colour"
+
+    copies = payload.get("copies")
+    if isinstance(copies, bool) or not isinstance(copies, int) or not (1 <= copies <= 50):
+        return "copies must be a whole number from 1 to 50"
+
+    return None
+
+
+@app.get("/api/requests")
+def list_requests():
+    requests_list = load_requests()
+    return jsonify(requests_list), 200
+
+
+@app.get("/api/requests/<ref>")
+def get_single_request(ref: str):
+    email = request.args.get("email", "")
+    requests_list = load_requests()
+
+    for item in requests_list:
+        if item.get("ref") == ref and item.get("email") == email:
+            return jsonify(item), 200
+
+    return jsonify({"error": "Request not found"}), 404
+
+
+@app.post("/api/requests")
+def create_request():
+    payload = request.get_json(silent=True)
+    error_msg = validate_new_request(payload)
+    if error_msg:
+        return jsonify({"error": error_msg}), 400
+
+    requests_list = load_requests()
+    new_request = {
+        "ref": generate_next_ref(requests_list),
+        "email": payload["email"],
+        "file_name": payload["file_name"],
+        "paper_size": payload["paper_size"],
+        "colour": payload["colour"],
+        "copies": payload["copies"],
+        "status": "Received",
+    }
+
+    requests_list.append(new_request)
+    save_requests(requests_list)
+    return jsonify(new_request), 201
+
+
+@app.put("/api/requests/<ref>")
+def update_request_status(ref: str):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or "status" not in payload:
+        return jsonify({"error": "Invalid status"}), 400
+
+    new_status = payload.get("status")
+    if not isinstance(new_status, str) or new_status not in ALLOWED_STATUSES:
+        return jsonify({"error": "Invalid status"}), 400
+
+    requests_list = load_requests()
+    for item in requests_list:
+        if item.get("ref") == ref:
+            item["status"] = new_status
+            save_requests(requests_list)
+            return jsonify(item), 200
+
+    return jsonify({"error": "Request not found"}), 404
+
+
+@app.delete("/api/requests/<ref>")
+def delete_request(ref: str):
+    requests_list = load_requests()
+    for index, item in enumerate(requests_list):
+        if item.get("ref") == ref:
+            del requests_list[index]
+            save_requests(requests_list)
+            return jsonify({"message": f"Request {ref} deleted"}), 200
+
+    return jsonify({"error": "Request not found"}), 404
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
