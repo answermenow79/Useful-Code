@@ -1,0 +1,10 @@
+[
+    {
+        "ref": "BK1001",
+        "email": "alex@college.ac.uk",
+        "equipment": "Laptop",
+        "date": "2026-12-15",
+        "quantity": 2,
+        "status": "Pending"
+    }
+]
